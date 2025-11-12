@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Sistema de Detecção e Rastreamento de Embalagens
 
 Sistema de visão computacional para rastreamento e contagem de embalagens em ambiente fabril, detectando a trilha completa: pega no pallet → registro no leitor de código de barras → depósito na caixa.
@@ -76,3 +77,7 @@ As regiões de interesse (pallet, leitor, caixa) podem ser ajustadas no arquivo 
 - As estatísticas são atualizadas a cada segundo na interface
 - Os dados podem ser salvos em formato JSON
 
+=======
+# Pose_Detection
+Repositório para desenvolvimento de modelos de pose detection e contagem de eventos usando visão computacional
+>>>>>>> 18fe65b798439f411971bb5036602e1177ce32d4
