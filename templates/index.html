@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistema de Detecção e Rastreamento de Embalagens</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>Sistema de Detecção e Rastreamento de Embalagens</h1>
+        </header>
+        
+        <div class="main-content">
+            <div class="video-section">
+                <div class="video-container">
+                    <img src="{{ url_for('video_feed') }}" alt="Video Feed" id="videoFeed">
+                </div>
+            </div>
+            
+            <div class="controls-section">
+                <div class="control-panel">
+                    <h2>Controles</h2>
+                    
+                    <div class="source-selection">
+                        <h3>Fonte de Vídeo</h3>
+                        <div class="radio-group">
+                            <label>
+                                <input type="radio" name="source" value="video" checked>
+                                Arquivo de Vídeo
+                            </label>
+                            <label>
+                                <input type="radio" name="source" value="stream">
+                                Streaming em Tempo Real
+                            </label>
+                        </div>
+                        
+                        <div id="videoSelection" class="selection-group">
+                            <label for="videoSelect">Selecione o vídeo:</label>
+                            <select id="videoSelect">
+                                <option value="">Carregando...</option>
+                            </select>
+                        </div>
+                        
+                        <div id="streamSelection" class="selection-group" style="display: none;">
+                            <label for="streamUrl">URL do Stream:</label>
+                            <input type="text" id="streamUrl" placeholder="0 para webcam ou URL do stream">
+                        </div>
+                    </div>
+                    
+                    <div class="button-group">
+                        <button id="startBtn" class="btn btn-start">Iniciar</button>
+                        <button id="pauseBtn" class="btn btn-pause" disabled>Pausar</button>
+                        <button id="stopBtn" class="btn btn-stop" disabled>Parar</button>
+                        <button id="saveBtn" class="btn btn-save" disabled>Salvar Detecções</button>
+                    </div>
+                </div>
+                
+                <div class="stats-panel">
+                    <h2>Estatísticas</h2>
+                    <div class="stat-item">
+                        <span class="stat-label">Status:</span>
+                        <span id="status" class="stat-value">Parado</span>
+                    </div>
+                    <div class="stat-item">
+                        <span class="stat-label">Frame:</span>
+                        <span id="frameCount" class="stat-value">0</span>
+                    </div>
+                    <div class="stat-item">
+                        <span class="stat-label">Embalagens Depositadas:</span>
+                        <span id="totalDepositadas" class="stat-value highlight">0</span>
+                    </div>
+                    <div class="stat-item">
+                        <span class="stat-label">Vídeo Atual:</span>
+                        <span id="currentVideo" class="stat-value">-</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <script>
+        // Elementos DOM
+        const startBtn = document.getElementById('startBtn');
+        const pauseBtn = document.getElementById('pauseBtn');
+        const stopBtn = document.getElementById('stopBtn');
+        const saveBtn = document.getElementById('saveBtn');
+        const videoSelect = document.getElementById('videoSelect');
+        const streamUrl = document.getElementById('streamUrl');
+        const sourceRadios = document.querySelectorAll('input[name="source"]');
+        const videoSelection = document.getElementById('videoSelection');
+        const streamSelection = document.getElementById('streamSelection');
+        
+        const statusEl = document.getElementById('status');
+        const frameCountEl = document.getElementById('frameCount');
+        const totalDepositadasEl = document.getElementById('totalDepositadas');
+        const currentVideoEl = document.getElementById('currentVideo');
+        
+        // Carrega lista de vídeos
+        function loadVideos() {
+            fetch('/videos')
+                .then(response => response.json())
+                .then(data => {
+                    videoSelect.innerHTML = '';
+                    let defaultSelected = false;
+                    data.videos.forEach(video => {
+                        const option = document.createElement('option');
+                        option.value = `Videos/${video}`;
+                        option.textContent = video;
+                        // Seleciona o vídeo padrão
+                        if (video === 'Embalagem_Expedita_out_2.mp4') {
+                            option.selected = true;
+                            defaultSelected = true;
+                        }
+                        videoSelect.appendChild(option);
+                    });
+                    // Se o vídeo padrão não foi encontrado, seleciona o primeiro
+                    if (!defaultSelected && data.videos.length > 0) {
+                        videoSelect.value = `Videos/${data.videos[0]}`;
+                    }
+                })
+                .catch(error => console.error('Erro ao carregar vídeos:', error));
+        }
+        
+        // Atualiza seleção de fonte
+        sourceRadios.forEach(radio => {
+            radio.addEventListener('change', (e) => {
+                if (e.target.value === 'video') {
+                    videoSelection.style.display = 'block';
+                    streamSelection.style.display = 'none';
+                } else {
+                    videoSelection.style.display = 'none';
+                    streamSelection.style.display = 'block';
+                }
+            });
+        });
+        
+        // Iniciar processamento
+        startBtn.addEventListener('click', () => {
+            const source = document.querySelector('input[name="source"]:checked').value;
+            const data = { source: source };
+            
+            if (source === 'video') {
+                data.video_path = videoSelect.value;
+                if (!data.video_path) {
+                    alert('Por favor, selecione um vídeo');
+                    return;
+                }
+            } else {
+                data.stream_url = streamUrl.value || 0;
+            }
+            
+            fetch('/start', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(data)
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.status === 'success') {
+                    startBtn.disabled = true;
+                    pauseBtn.disabled = false;
+                    stopBtn.disabled = false;
+                    saveBtn.disabled = false;
+                    statusEl.textContent = 'Executando';
+                    statusEl.className = 'stat-value running';
+                } else {
+                    alert('Erro: ' + data.message);
+                }
+            })
+            .catch(error => {
+                console.error('Erro:', error);
+                alert('Erro ao iniciar processamento');
+            });
+        });
+        
+        // Pausar/Retomar
+        pauseBtn.addEventListener('click', () => {
+            fetch('/pause', { method: 'POST' })
+                .then(response => response.json())
+                .then(data => {
+                    if (data.status === 'success') {
+                        pauseBtn.textContent = data.paused ? 'Retomar' : 'Pausar';
+                        statusEl.textContent = data.paused ? 'Pausado' : 'Executando';
+                    }
+                })
+                .catch(error => console.error('Erro:', error));
+        });
+        
+        // Parar processamento
+        stopBtn.addEventListener('click', () => {
+            fetch('/stop', { method: 'POST' })
+                .then(response => response.json())
+                .then(data => {
+                    if (data.status === 'success') {
+                        startBtn.disabled = false;
+                        pauseBtn.disabled = true;
+                        stopBtn.disabled = true;
+                        saveBtn.disabled = true;
+                        pauseBtn.textContent = 'Pausar';
+                        statusEl.textContent = 'Parado';
+                        statusEl.className = 'stat-value';
+                    }
+                })
+                .catch(error => console.error('Erro:', error));
+        });
+        
+        // Salvar detecções
+        saveBtn.addEventListener('click', () => {
+            fetch('/save', { method: 'POST' })
+                .then(response => response.json())
+                .then(data => {
+                    if (data.status === 'success') {
+                        alert(`Dados salvos!\n\nTotal depositadas: ${data.data.total_depositadas}\nFrames processados: ${data.data.frame_count}\nArquivo: ${data.message.split(' ')[3]}`);
+                    }
+                })
+                .catch(error => console.error('Erro:', error));
+        });
+        
+        // Atualiza estatísticas periodicamente
+        function updateStats() {
+            fetch('/stats')
+                .then(response => response.json())
+                .then(data => {
+                    frameCountEl.textContent = data.frame_count || 0;
+                    totalDepositadasEl.textContent = data.total_depositadas || 0;
+                    currentVideoEl.textContent = data.current_video || '-';
+                    
+                    if (data.is_running) {
+                        statusEl.textContent = data.is_paused ? 'Pausado' : 'Executando';
+                        statusEl.className = data.is_paused ? 'stat-value paused' : 'stat-value running';
+                    } else {
+                        statusEl.textContent = 'Parado';
+                        statusEl.className = 'stat-value';
+                    }
+                })
+                .catch(error => console.error('Erro ao atualizar estatísticas:', error));
+        }
+        
+        // Inicializa
+        loadVideos();
+        setInterval(updateStats, 1000); // Atualiza a cada segundo
+    </script>
+</body>
+</html>
+

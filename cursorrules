@@ -1,0 +1,206 @@
+Ultralytics YOLO11 – Instance Segmentation
+
+Contexto geral
+- Projeto usa Ultralytics YOLO (YOLO11) para instance segmentation.
+- Sempre usar: from ultralytics import YOLO.
+- Modelos de segmentacao terminam em -seg, por exemplo: yolo11s-seg.pt ou best-seg.pt treinado.
+
+Objetivo das regras
+- Sempre que eu pedir codigo de visao computacional com YOLO neste projeto:
+  - Usar a API oficial da Ultralytics.
+  - Focar em instance segmentation (recuperar mascaras, poligonos e caixas).
+  - Expor parametros: imgsz, conf, iou, device, classes, retina_masks, stream.
+  - Produzir funcoes reutilizaveis com type hints e docstrings curtas.
+  - Retornar estruturas limpas (listas de dicionarios ou generators) para integracao.
+
+Imports padrao
+- Sempre partir destes imports basicos, a menos que eu diga o contrario:
+
+```python
+from pathlib import Path
+from typing import Any, Iterable
+
+import cv2
+import numpy as np
+from ultralytics import YOLO
+```
+
+Carregamento do modelo
+- Padrao de funcao para carregar modelos de instance segmentation:
+
+```python
+def load_segmentation_model(model_path: str | Path) -> YOLO:
+    '''
+    Carrega modelo YOLO de instance segmentation (*.pt).
+    Aceita modelos oficiais (yolo11s-seg.pt) ou customizados (best-seg.pt).
+    '''
+    return YOLO(str(model_path))
+```
+
+Convencoes de inferencia
+- imgsz deve ser multiplo de 32 (padrao 640, mas deixado parametrizavel).
+- conf padrao: 0.25, ajustavel para mais ou menos.
+- iou padrao: 0.7, ajustavel conforme densidade de objetos.
+- device:
+  - 'cuda' (ou '0') quando houver GPU Nvidia.
+  - 'mps' em Mac Apple Silicon.
+  - 'cpu' como fallback.
+- Quando houver GPU Nvidia e fizer sentido, considerar half=True para desempenho.
+- Se eu falar de poligono, mascara, area ou ROI, usar obrigatoriamente result.masks (data, xy, xyn) e nao somente result.boxes.
+
+Predicao em imagem unica (instance segmentation)
+- Sempre que eu pedir predicao em imagem unica com instance segmentation,
+  usar ou adaptar este padrao:
+
+```python
+def predict_segmentation_single_image(
+    model: YOLO,
+    image_path: str | Path,
+    imgsz: int = 640,
+    conf: float = 0.25,
+    iou: float = 0.7,
+    device: str | None = None,
+    retina_masks: bool = True,
+    classes: list[int] | None = None,
+) -> list[dict[str, Any]]:
+    '''
+    Roda instance segmentation em uma unica imagem e devolve uma lista de instancias.
+    Cada instancia deve conter pelo menos:
+      - bbox_xyxy
+      - confidence
+      - class_id
+      - class_name
+      - polygon_xy
+    '''
+    image_path = Path(image_path)
+
+    results = model.predict(
+        source=str(image_path),
+        imgsz=imgsz,
+        conf=conf,
+        iou=iou,
+        device=device,
+        retina_masks=retina_masks,
+        classes=classes,
+        stream=False,
+    )
+
+    if not results:
+        return []
+
+    result = results[0]
+    boxes = result.boxes
+    masks = result.masks
+
+    if boxes is None or masks is None:
+        return []
+
+    xyxy = boxes.xyxy.cpu().numpy()
+    confs = boxes.conf.cpu().numpy()
+    cls_ids = boxes.cls.cpu().numpy().astype(int)
+    names = result.names
+
+    polygons = masks.xy
+
+    instances: list[dict[str, Any]] = []
+
+    for idx in range(len(xyxy)):
+        instances.append(
+            {
+                'bbox_xyxy': xyxy[idx].tolist(),
+                'confidence': float(confs[idx]),
+                'class_id': int(cls_ids[idx]),
+                'class_name': names[int(cls_ids[idx])],
+                'polygon_xy': polygons[idx].cpu().numpy().tolist(),
+            }
+        )
+
+    return instances
+```
+
+Predicao em video, webcam ou stream
+- Para video, webcam ou RTSP, sempre usar stream=True e iterar:
+
+```python
+def predict_segmentation_video(
+    model: YOLO,
+    source: str | int,
+    imgsz: int = 640,
+    conf: float = 0.25,
+    iou: float = 0.7,
+    device: str | None = None,
+    retina_masks: bool = False,
+    classes: list[int] | None = None,
+) -> Iterable[tuple[int, Any]]:
+    '''
+    Faz instance segmentation quadro a quadro em video, webcam ou stream.
+    Retorna um generator de (frame_id, result).
+    '''
+    results_gen = model.predict(
+        source=source,
+        imgsz=imgsz,
+        conf=conf,
+        iou=iou,
+        device=device,
+        retina_masks=retina_masks,
+        classes=classes,
+        stream=True,
+    )
+
+    for frame_id, result in enumerate(results_gen):
+        yield frame_id, result
+```
+
+Isolando objetos segmentados (opcional)
+- Quando eu pedir para recortar um objeto especifico ou gerar fundo transparente,
+  use um helper nesta linha:
+
+```python
+def isolate_instance(
+    result,
+    instance_index: int,
+    background_mode: str = 'black',
+) -> np.ndarray:
+    '''
+    Isola uma instancia segmentada de um objeto Results.
+    background_mode:
+      - 'black': fundo preto
+      - 'transparent': canal alfa 0 no fundo
+    '''
+    im = result.orig_img.copy()
+    masks = result.masks
+    if masks is None:
+        raise ValueError('No masks in result')
+
+    mask = masks.data[instance_index].cpu().numpy().astype(bool)
+
+    if background_mode == 'black':
+        iso = np.zeros_like(im)
+        iso[mask] = im[mask]
+        return iso
+
+    if background_mode == 'transparent':
+        bgr = im
+        h, w = bgr.shape[:2]
+        bgra = np.zeros((h, w, 4), dtype=np.uint8)
+        bgra[..., :3] = bgr
+        alpha = np.zeros((h, w), dtype=np.uint8)
+        alpha[mask] = 255
+        bgra[..., 3] = alpha
+        return bgra
+
+    raise ValueError(f'Unknown background_mode: {background_mode}')
+```
+
+Boas praticas gerais
+- Usar type hints em todas as funcoes novas.
+- Docstrings curtas e tecnicas, sem floreio.
+- Separar responsabilidades:
+  - carregar modelo
+  - predicao em imagem unica
+  - predicao em video/stream
+  - helpers de pos-processamento (isolar objeto, calcular area, etc.).
+- Nao reimplementar NMS manualmente; usar o da Ultralytics.
+- Sempre que eu falar em mascaras, poligonos ou area, usar result.masks (data, xy, xyn).
+- Estruturas de retorno devem ser previsiveis e bem nomeadas
+  (ex.: instances, frame_id, bbox_xyxy, polygon_xy).
