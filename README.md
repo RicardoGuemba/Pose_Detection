@@ -1,7 +1,11 @@
-<<<<<<< HEAD
-# Sistema de Detecção e Rastreamento de Embalagens
+# Rastreamento de embalagens e contagem de eventos
 
 Sistema de visão computacional para rastreamento e contagem de embalagens em ambiente fabril, detectando a trilha completa: pega no pallet → registro no leitor de código de barras → depósito na caixa.
+
+**Arquivos de referência**
+
+- [detector.py](detector.py)
+- [event_detector.py](event_detector.py)
 
 ## Requisitos
 
@@ -76,8 +80,3 @@ As regiões de interesse (pallet, leitor, caixa) podem ser ajustadas no arquivo 
 - O sistema processa vídeos em tempo real (~30 FPS)
 - As estatísticas são atualizadas a cada segundo na interface
 - Os dados podem ser salvos em formato JSON
-
-=======
-# Pose_Detection
-Repositório para desenvolvimento de modelos de pose detection e contagem de eventos usando visão computacional
->>>>>>> 18fe65b798439f411971bb5036602e1177ce32d4
